@@ -26,7 +26,7 @@ jobs:
             sha: aab205f4dab83bf31c221be87610505fd10439d5
           - issue: 133
             branch: issue-133-analytics-retention
-            sha: 8328f8b3e22299acefa69f49a75750dea7e877d8
+            sha: 9f26fb9eb19c42983feca52834c3c1bfb6ec934d
           - issue: 126
             branch: issue-126-combined-limits
             sha: 615c9e8ba5c84d122e0d13cfc2be31b304dee2a3
