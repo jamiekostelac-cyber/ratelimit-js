@@ -19,17 +19,17 @@ jobs:
       matrix:
         include:
           - issue: 192
-            branch: issue-192-reply-followup
-            sha: 2a525332bd32e54214de298061817b160c7ba89e
+            branch: fix/validate-redis-replies
+            sha: 367aec4ea372908be46bfa0229d25d2050a40490
           - issue: 178
-            branch: issue-178-cache-followup
-            sha: aab205f4dab83bf31c221be87610505fd10439d5
+            branch: fix/evict-cached-fixed-window
+            sha: a2cb2580ca822ca5d5fe081478b12f4a45d3f53d
           - issue: 133
             branch: issue-133-analytics-retention
-            sha: 9f26fb9eb19c42983feca52834c3c1bfb6ec934d
+            sha: 331f356074f178096f6d2a57496442b71914d969
           - issue: 126
             branch: issue-126-combined-limits
-            sha: 615c9e8ba5c84d122e0d13cfc2be31b304dee2a3
+            sha: c35bb33995c519b982d95b548423df78187d4363
           - issue: 115
             branch: issue-115-ioredis-adapter
             sha: ecc52074565e51846d2802d2dbe5ba21a7c54153
@@ -61,14 +61,6 @@ jobs:
           ref: ${{ matrix.sha }}
           path: sdk
           persist-credentials: false
-      - name: Check out compatibility baseline for older cache branch
-        if: matrix.issue == 178
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with:
-          repository: upstash/ratelimit-js
-          ref: 6cdaafec5790ded169e1caea23b7a3e2dada0dd9
-          path: baseline
-          persist-credentials: false
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: '24'
@@ -78,12 +70,14 @@ jobs:
       - name: Install SDK and isolated test dependencies
         run: |
           (cd sdk && bun install --ignore-scripts --frozen-lockfile)
-          if [[ -d baseline ]]; then
-            (cd baseline && bun install --ignore-scripts --frozen-lockfile)
-          fi
           mkdir -p ci/deps
           npm install --prefix ci/deps --ignore-scripts --no-save --no-package-lock --no-audit --no-fund ioredis@6.1.1
           ln -s ci/deps/node_modules node_modules
+      - name: Build and check SDK entry point
+        working-directory: sdk
+        run: |
+          bun run build
+          node_modules/.bin/tsc --noEmit --skipLibCheck --target esnext --moduleResolution bundler --module esnext --types bun-types src/index.ts
       - name: Run issue regression and local suite
         working-directory: sdk
         run: bash ../ci/local-redis.sh ${{ matrix.issue }}

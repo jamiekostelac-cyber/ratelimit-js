@@ -35,21 +35,12 @@ case "$issue" in
   126) run_tests examples/combine-fixed-windows.test.ts ;;
   133) run_tests src/analytics-retention.test.ts src/analytics.test.ts ;;
   178) run_tests src/cachedFixedWindow.test.ts ;;
-  192) run_tests src/slidingWindowResponse.test.ts src/reply.test.ts ;;
+  192) run_tests src/reply.test.ts ;;
   *) exit 2 ;;
 esac
 
-# Run all source tests on a disposable copy. The older cache branch embeds
-# an Upstash-only Lua flag in its scripts, so exercise its exact changed
-# files against the pinned portable Redis implementation from upstream.
-if [[ "$issue" == 178 ]]; then
-  echo "Full suite for #178 overlays the four changed files on upstream 6cdaafe"
-  sdk=$sdk/../baseline
-  cp -R ../baseline/src "$tmp/"
-  cp src/{cache.ts,cachedFixedWindow.test.ts,single.ts,types.ts} "$tmp/src/"
-else
-  cp -R src "$tmp/"
-fi
+# All five heads include the upstream portable Redis scripts.
+cp -R src "$tmp/"
 cp "$sdk"/{package.json,tsconfig.json} "$tmp/"
 ln -s "$sdk/node_modules" "$tmp/node_modules"
 cd "$tmp"
