@@ -1,6 +1,8 @@
 import { expect, test } from "bun:test";
+import { Redis } from "@upstash/redis";
 import { MultiRegionRatelimit as Multi } from "./multi";
 import { RegionRatelimit as Single } from "./single";
+import { windowReply } from "./reply";
 
 const fixed = Single.fixedWindow(10, "1 m");
 const sliding = Single.slidingWindow(10, "1 m");
@@ -97,4 +99,34 @@ test("fixed window limit must include a request, but empty reads are valid", asy
   await expect(multi(limiter, []).limit("id")).rejects.toThrow();
   const read = await multi(limiter, []).getRemaining("id");
   expect(read.remaining).toBe(10);
+});
+
+test("preserves exact numeric Redis request IDs decoded by the SDK", async () => {
+  const redis = new Redis({
+    request: async () => ({ result: ["1234567890123456", "1"] }) as never,
+  });
+  const limiter = new Multi({ redis: [redis], limiter: Multi.fixedWindow(10, "1 m") });
+  const read = await limiter.getRemaining("id");
+  expect(read.remaining).toBe(9);
+});
+
+test("rejects short numeric Redis request IDs", async () => {
+  expect(() => windowReply([123, "1"], true)).toThrow("Invalid Redis request ID");
+});
+
+test("accepts fractional multi-region hash rates and rejects malformed rates", async () => {
+  const fixedRead = multi(Multi.fixedWindow(10, "1 m"), ["fixed-id", "1.5"]);
+  const fixedResult = await fixedRead.getRemaining("id");
+  expect(fixedResult.remaining).toBe(8.5);
+
+  const sliding = Multi.slidingWindow(10, "1 m");
+  const slidingLimit = await multi(sliding, [["sliding-id", "2.25"], [], 1]).limit("id");
+  await slidingLimit.pending;
+  expect(slidingLimit.remaining).toBe(6.75);
+
+  expect(windowReply(["fixed-id", "1e-7"], true).used).toBe(1e-7);
+  for (const rate of [" 0.5", ".5", "1.", "1x", "Infinity", Infinity, Number.NaN, "9007199254740992e0"]) {
+    expect(() => windowReply(["id", rate], true)).toThrow("Invalid Redis hash rate");
+  }
+  expect(() => windowReply(["a", Number.MAX_SAFE_INTEGER, "b", 1], true)).toThrow("Invalid Redis hash rate");
 });

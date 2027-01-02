@@ -15,6 +15,9 @@ import type { Redis as RedisCore } from "./types";
 // Fix for https://github.com/upstash/ratelimit-js/issues/125
 type Redis = Pick<RedisCore, "evalsha" | "get" | "set">
 
+const safeEvalInteger = (...args: Parameters<typeof safeEval>) =>
+  safeEval(...args).then(integerReply);
+
 export type RegionRatelimitConfig = {
   /**
    * Instance of `@upstash/redis`
@@ -595,12 +598,12 @@ export class RegionRatelimit extends Ratelimit<RegionContext> {
           const success = cachedTokensAfterUpdate <= tokens;
 
           const pending = success
-            ? safeEval(
+            ? safeEvalInteger(
               ctx,
               SCRIPTS.singleRegion.cachedFixedWindow.limit,
               [key],
               [windowDuration, incrementBy]
-            ).then(integerReply)
+            )
             : Promise.resolve();
 
           return {
@@ -612,12 +615,12 @@ export class RegionRatelimit extends Ratelimit<RegionContext> {
           };
         }
 
-        const usedTokensAfterUpdate = await safeEval(
+        const usedTokensAfterUpdate = await safeEvalInteger(
           ctx,
           SCRIPTS.singleRegion.cachedFixedWindow.limit,
           [key],
           [windowDuration, incrementBy]
-        ).then(integerReply);
+        ) as number;
         ctx.cache.set(key, usedTokensAfterUpdate);
         const remaining = tokens - usedTokensAfterUpdate;
 
