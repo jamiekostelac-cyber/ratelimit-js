@@ -95,6 +95,37 @@ describe("cachedFixedWindow eviction", () => {
     expect(cache.get("hour:id:0")).toBe(42);
   });
 
+  test("does not evict a caller-replaced value when its old window expires", () => {
+    now = clock();
+    const counters = new Cache(cache);
+    counters.setUntil("owned", 1, 11_000);
+    cache.set("owned", 42);
+    now.mockReturnValue(11_000);
+    counters.evictExpired();
+    expect(cache.get("owned")).toBe(42);
+  });
+
+  test("set after external clear is untracked from prior expiry", () => {
+    now = clock();
+    const counters = new Cache(cache);
+    counters.setUntil("reused", 1, 11_000);
+    cache.clear();
+    counters.set("reused", 1);
+    now.mockReturnValue(11_000);
+    counters.evictExpired();
+    expect(cache.get("reused")).toBe(1);
+  });
+
+  test("incr updates the owned value used by expiry eviction", () => {
+    now = clock();
+    const counters = new Cache(cache);
+    counters.setUntil("incremented", 1, 11_000);
+    expect(counters.incr("incremented")).toBe(2);
+    now.mockReturnValue(11_000);
+    counters.evictExpired();
+    expect(cache.has("incremented")).toBe(false);
+  });
+
   test("evicts 100k identifiers at rollover", () => {
     now = clock();
     const counters = new Cache(cache);

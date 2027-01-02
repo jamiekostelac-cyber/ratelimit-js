@@ -1,7 +1,10 @@
 import type { EphemeralCache } from "./types";
 
 // Separate limiter instances may wrap the same caller-provided Map.
-const windows = new WeakMap<Map<string, number>, Map<number, Set<string>>>();
+const windows = new WeakMap<
+  Map<string, number>,
+  Map<number, Map<string, number>>
+>();
 
 export class Cache implements EphemeralCache {
   /**
@@ -31,7 +34,7 @@ export class Cache implements EphemeralCache {
   }
 
   public set(key: string, value: number): void {
-    if (this.cache.has(key)) this.untrack(key);
+    this.untrack(key);
     this.cache.set(key, value);
   }
 
@@ -44,12 +47,12 @@ export class Cache implements EphemeralCache {
       buckets = new Map();
       windows.set(this.cache, buckets);
     }
-    let keys = buckets.get(expiresAt);
-    if (!keys) {
-      keys = new Set();
-      buckets.set(expiresAt, keys);
+    let entries = buckets.get(expiresAt);
+    if (!entries) {
+      entries = new Map();
+      buckets.set(expiresAt, entries);
     }
-    keys.add(key);
+    entries.set(key, value);
   }
 
   public evictExpired(now = Date.now()): void {
@@ -57,7 +60,9 @@ export class Cache implements EphemeralCache {
     if (!buckets) return;
     for (const [expiry, keys] of buckets) {
       if (expiry > now) continue;
-      for (const key of keys) this.cache.delete(key);
+      for (const [key, value] of keys) {
+        if (this.cache.get(key) === value) this.cache.delete(key);
+      }
       buckets.delete(expiry);
     }
   }
@@ -78,6 +83,12 @@ export class Cache implements EphemeralCache {
     let value = this.cache.get(key) ?? 0;
     value += incrementAmount;
     this.cache.set(key, value);
+    const buckets = windows.get(this.cache);
+    if (buckets) {
+      for (const entries of buckets.values()) {
+        if (entries.has(key)) entries.set(key, value);
+      }
+    }
     return value;
   }
 
