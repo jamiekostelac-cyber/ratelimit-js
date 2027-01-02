@@ -7,8 +7,8 @@ const start = Math.floor(Date.now() / hour) * hour;
 const event = { identifier: "id", success: true, time: start + 1, country: "US" };
 
 test("keep dashboard keys and members, reapplying the absolute deadline on each write", async () => {
-  const zincrby = mock(async () => 1);
-  const pexpireat = mock(async () => 1);
+  const zincrby = mock(async (_key: string, _increment: number, _member: string) => 1);
+  const pexpireat = mock(async (_key: string, _timestamp: number) => 1);
   const redis = { zincrby, pexpireat } as unknown as Redis;
   const analytics = new Analytics({ redis });
   const key = `@upstash/ratelimit:events:${start}`;
@@ -33,8 +33,8 @@ test("keep dashboard keys and members, reapplying the absolute deadline on each 
 });
 
 test("retry an unconfirmed expiry without repeating ingestion", async () => {
-  const zincrby = mock(async () => 1);
-  const pexpireat = mock(async () => 1).mockResolvedValueOnce(0).mockRejectedValueOnce(new Error("expiry"));
+  const zincrby = mock(async (_key: string, _increment: number, _member: string) => 1);
+  const pexpireat = mock(async (_key: string, _timestamp: number) => 1).mockResolvedValueOnce(0).mockRejectedValueOnce(new Error("expiry"));
   const analytics = new Analytics({ redis: { zincrby, pexpireat } as unknown as Redis });
   await analytics.record(event);
   await expect(analytics.record(event)).rejects.toThrow("expiry");
@@ -45,13 +45,13 @@ test("retry an unconfirmed expiry without repeating ingestion", async () => {
 });
 
 test("clients without pexpireat still ingest events", async () => {
-  const zincrby = mock(async () => 1);
+  const zincrby = mock(async (_key: string, _increment: number, _member: string) => 1);
   await new Analytics({ redis: { zincrby } as unknown as Redis }).record(event);
   expect(zincrby).toHaveBeenCalledTimes(1);
 });
 
 test("late events cannot recreate expired buckets", async () => {
-  const zincrby = mock(async () => 1);
+  const zincrby = mock(async (_key: string, _increment: number, _member: string) => 1);
   const analytics = new Analytics({ redis: { zincrby } as unknown as Redis });
   await analytics.record({ ...event, time: start - 91 * 24 * hour });
   expect(zincrby).toHaveBeenCalledTimes(0);
@@ -59,8 +59,8 @@ test("late events cannot recreate expired buckets", async () => {
 
 test("an ingest crossing the retention deadline reapplies an expired TTL", async () => {
   const deadline = start + hour + 90 * 24 * hour;
-  const pexpireat = mock(async () => 1);
-  const zincrby = mock(async () => 1);
+  const pexpireat = mock(async (_key: string, _timestamp: number) => 1);
+  const zincrby = mock(async (_key: string, _increment: number, _member: string) => 1);
   const analytics = new Analytics({ redis: { zincrby, pexpireat } as unknown as Redis });
   try {
     setSystemTime(new Date(deadline - 60_000));
@@ -79,7 +79,7 @@ test("an ingest crossing the retention deadline reapplies an expired TTL", async
 });
 
 test("invalid timestamps never create buckets", async () => {
-  const zincrby = mock(async () => 1);
+  const zincrby = mock(async (_key: string, _increment: number, _member: string) => 1);
   const analytics = new Analytics({ redis: { zincrby } as unknown as Redis });
   for (const time of [Number.NaN, Infinity, Number.MAX_SAFE_INTEGER]) {
     await expect(analytics.record({ ...event, time })).rejects.toThrow(RangeError);
@@ -89,18 +89,18 @@ test("invalid timestamps never create buckets", async () => {
 
 
 test("a recreated bucket receives its original deadline on the same client", async () => {
-  let deadline: number | undefined;
+  const deadlines: number[] = [];
   const redis = {
-    zincrby: async () => 1,
+    zincrby: async (_key: string, _increment: number, _member: string) => 1,
     pexpireat: async (_key: string, timestamp: number) => {
-      deadline = timestamp;
+      deadlines.push(timestamp);
       return 1;
     },
   } as unknown as Redis;
   const analytics = new Analytics({ redis });
   await analytics.record(event);
-  expect(deadline).toBe(start + hour + 90 * 24 * hour);
-  deadline = undefined; // Simulate deletion or eviction of the original bucket.
+  expect(deadlines).toEqual([start + hour + 90 * 24 * hour]);
+  // A recreated bucket must receive expiry even after the first expiry was confirmed.
   await analytics.record(event);
-  expect(deadline).toBe(start + hour + 90 * 24 * hour);
+  expect(deadlines).toEqual([start + hour + 90 * 24 * hour, start + hour + 90 * 24 * hour]);
 });
