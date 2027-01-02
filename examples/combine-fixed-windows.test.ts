@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { RedisClient } from "bun";
+import * as BunRuntime from "bun";
 import {
   combinedFixedWindowBlockUntilReady,
   combinedFixedWindowLimit,
@@ -10,7 +10,13 @@ if (redisUrl && new URL(redisUrl).hostname !== "127.0.0.1") {
   throw new Error("Use a disposable local Redis instance");
 }
 
-function adapter(client: RedisClient) {
+type TestRedisClient = {
+  send(command: string, args: string[]): Promise<unknown>;
+  close(): void;
+};
+const RedisClient = (BunRuntime as unknown as { RedisClient: new (url: string) => TestRedisClient }).RedisClient;
+
+function adapter(client: TestRedisClient) {
   return {
     eval: (script: string, keys: string[], args: unknown[]) =>
       client.send("EVAL", [script, String(keys.length), ...keys, ...args.map(String)]),
